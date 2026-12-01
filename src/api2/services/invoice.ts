@@ -99,7 +99,12 @@ export class InvoiceV2Service {
   async getInvoiceByKsefNumber(
     accessToken: string,
     ksefNumber: string
-  ): Promise<{ xml: string; hash?: string | null }> {
+  ): Promise<{
+    xml: string;
+    hash?: string | null;
+    acquisitionDate?: string;
+    permanentStorageDate?: string;
+  }> {
     const response = await this.httpClient.request<string>({
       method: 'GET',
       url: `${this.baseUrl}${Routes.Invoices.byKsefNumber(ksefNumber)}`,
@@ -109,9 +114,13 @@ export class InvoiceV2Service {
       }
     });
 
+    const acquisitionDate = response.headers['x-ms-meta-acquisition-date'];
+    const permanentStorageDate = response.headers['x-ms-meta-permanent-storage-date'];
     return {
       xml: response.data,
-      hash: response.headers['x-ms-meta-hash'] ?? null
+      hash: response.headers['x-ms-meta-hash'] ?? null,
+      ...(acquisitionDate === undefined ? {} : { acquisitionDate }),
+      ...(permanentStorageDate === undefined ? {} : { permanentStorageDate })
     };
   }
 }
