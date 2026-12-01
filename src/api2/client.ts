@@ -113,9 +113,7 @@ export class KsefApiV2Client {
 
   setAuthenticationTokens(tokens: { accessToken: string; refreshToken?: string }): void {
     this.authManager.setAccessToken(tokens.accessToken);
-    if (tokens.refreshToken !== undefined) {
-      this.authManager.setRefreshToken(tokens.refreshToken);
-    }
+    this.authManager.setRefreshToken(tokens.refreshToken);
   }
 
   clearAuthenticationTokens(): void {

@@ -31,6 +31,11 @@ describe('QR Types', () => {
   });
 
   describe('toBase64URL', () => {
+    it('preserves characters before the final padding', () => {
+      expect(toBase64URL('a=b/+==')).toBe('a=b_-');
+      expect(toBase64URL('==')).toBe('');
+    });
+
     it('replaces + with -', () => {
       expect(toBase64URL('abc+def')).toBe('abc-def');
     });

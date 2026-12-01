@@ -23,7 +23,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   quality-gates:
@@ -32,11 +32,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 11.7.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -47,25 +47,71 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Audit all dependencies
+        run: pnpm audit --audit-level low
+
       - name: Lint
         run: pnpm run lint
 
       - name: Unit tests
         run: pnpm run test:unit
 
-  build-and-release:
+  build-and-pack:
     runs-on: ubuntu-latest
     needs: quality-gates
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Clean dist output
+        run: pnpm run clean
+
+      - name: Build package output
+        run: pnpm run build
+
+      - name: Packed SDK consumer
+        run: pnpm run check:package
+
+      - name: Pack tarball
+        run: pnpm run release:pack
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksef-client-package
+          path: ksef-client-*.tgz
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: build-and-pack
+    permissions:
+      contents: write
+
+    steps:
       - name: Fail if tag or release already exists
+        id: release-tag
         uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         with:
           script: |
-            const tag = `${{ inputs.tag }}`.trim();
+            const tag = process.env.RELEASE_TAG.trim();
             const { owner, repo } = context.repo;
 
             if (!tag) {
@@ -98,46 +144,21 @@ jobs:
             }
 
             core.info(`Tag and release checks passed for '${tag}'.`);
+            core.setOutput('tag', tag);
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.7.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Clean dist output
-        run: pnpm run clean
-
-      - name: Build package output
-        run: pnpm run build
-
-      - name: Packed SDK consumer
-        run: pnpm run check:package
-
-      - name: Build and pack tarball
-        run: pnpm run release:pack
-
-      - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+      - name: Download package artifact
+        uses: actions/download-artifact@v4
         with:
           name: ksef-client-package
-          path: ksef-client-*.tgz
 
       - name: Create GitHub release and upload tarball
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag }}
-          name: ${{ inputs.release_name || inputs.tag }}
+          tag_name: ${{ steps.release-tag.outputs.tag }}
+          name: ${{ inputs.release_name || steps.release-tag.outputs.tag }}
           draft: ${{ inputs.draft }}
           prerelease: ${{ inputs.prerelease }}
           generate_release_notes: true
           target_commitish: ${{ github.sha }}
           files: ksef-client-*.tgz
+          fail_on_unmatched_files: true

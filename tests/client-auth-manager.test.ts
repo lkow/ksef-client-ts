@@ -39,6 +39,15 @@ describe('KsefApiV2Client AuthManager helpers', () => {
     expect(client.getRefreshToken()).toBe('new-refresh-token');
   });
 
+  it('clears the previous refresh token when setting an access-only session', () => {
+    const client = new KsefApiV2Client({ environment: 'test' });
+    client.setAuthenticationTokens({ accessToken: 'first-access', refreshToken: 'first-refresh' });
+    client.setAuthenticationTokens({ accessToken: 'second-access' });
+
+    expect(client.getAccessToken()).toBe('second-access');
+    expect(client.getRefreshToken()).toBeUndefined();
+  });
+
   it('refreshes access token from stored refresh token', async () => {
     const client = new KsefApiV2Client({ environment: 'test' });
     client.setRefreshToken('stored-refresh-token');
