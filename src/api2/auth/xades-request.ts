@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, sign as cryptoSign, randomUUID, X509Certificate } from 'node:crypto';
 import { DOMParser } from '@xmldom/xmldom';
-import { ExclusiveCanonicalization } from 'xml-crypto';
+import { C14nCanonicalization, ExclusiveCanonicalization } from 'xml-crypto';
 import type { CertificateCredentials } from '@/types/auth.js';
 import { parseCertificate, type ParsedCertificate } from '@/utils/crypto.js';
 import { authorizationPolicyXml } from './authorization-policy.js';
@@ -22,13 +22,13 @@ const SIGNED_PROPERTIES_TYPE = 'http://uri.etsi.org/01903#SignedProperties';
 const C14N_EXC = 'http://www.w3.org/2001/10/xml-exc-c14n#';
 const ENVELOPED_SIGNATURE = 'http://www.w3.org/2000/09/xmldsig#enveloped-signature';
 const DIGEST_SHA256 = 'http://www.w3.org/2001/04/xmlenc#sha256';
+const XML_DECLARATION = '<?xml version="1.0" encoding="utf-8"?>';
 
 export function buildSignedAuthTokenRequest(
   params: BuildAuthTokenRequestParams,
   credentials: CertificateCredentials
 ): string {
   const parsedCertificate = parseCertificate(credentials);
-  const requestWithoutSignature = buildUnsignedAuthTokenRequest(params, false, true);
   const requestForDigest = buildUnsignedAuthTokenRequest(params, false, false);
 
   const idSuffix = randomUUID();
@@ -44,7 +44,7 @@ export function buildSignedAuthTokenRequest(
   const qualifyingPropertiesId = `QualifyingProperties_${idSuffix}`;
 
   const passphrase = credentials.privateKeyPassword ?? credentials.password;
-  const { signatureMethod, signingTime, certificateDigestBase64, issuerName, subjectName, serialNumberDecimal } =
+  const { signatureMethod, signingTime, certificateBase64, certificateDigestBase64, issuerName, subjectName, serialNumberDecimal } =
     buildCertificateDetails(parsedCertificate, passphrase);
 
   const signedPropertiesXml = buildSignedPropertiesXml({
@@ -62,7 +62,10 @@ export function buildSignedAuthTokenRequest(
   // The canonicalization removes redundant namespace declarations inherited from QualifyingProperties.
   const qualifyingPropertiesForDigest = buildQualifyingPropertiesXml(signatureId, qualifyingPropertiesId, signedPropertiesXml);
   const signedPropertiesDigest = computeSignedPropertiesDigest(qualifyingPropertiesForDigest, signedPropertiesId);
-  const rootDigest = sha256Base64(requestForDigest);
+  const root = new DOMParser().parseFromString(requestForDigest, 'application/xml').documentElement;
+  if (!root) throw new Error('AuthTokenRequest element not found for digest computation');
+  // The enveloped reference uses inclusive canonicalization after the signature is removed.
+  const rootDigest = sha256Base64(new C14nCanonicalization().process(root));
 
   const signedInfoXml = buildSignedInfoXml({
     signedInfoId,
@@ -77,12 +80,11 @@ export function buildSignedAuthTokenRequest(
   // Sign the raw SignedInfo string directly (matches Go implementation).
   // Since we use explicit end tags, raw string is byte-for-byte identical to canonical form.
   const signatureValue = signRawSignedInfo(signedInfoXml, parsedCertificate, passphrase);
-  const certificateBase64 = encodeCertificate(parsedCertificate.certificatePem);
   const qualifyingPropertiesXml = buildQualifyingPropertiesXml(signatureId, qualifyingPropertiesId, signedPropertiesXml);
 
   const signatureXml = `<ds:Signature xmlns:ds="${DS_NS}" Id="${signatureId}">${signedInfoXml}<ds:SignatureValue Id="${signatureValueId}">${signatureValue}</ds:SignatureValue>${buildKeyInfoXml(certificateBase64, keyInfoId, issuerName, subjectName, serialNumberDecimal)}<ds:Object>${qualifyingPropertiesXml}</ds:Object></ds:Signature>`;
 
-  return requestWithoutSignature.replace('</AuthTokenRequest>', `${signatureXml}</AuthTokenRequest>`);
+  return XML_DECLARATION + requestForDigest.replace('</AuthTokenRequest>', () => `${signatureXml}</AuthTokenRequest>`);
 }
 
 export function buildUnsignedAuthTokenRequest(
@@ -94,23 +96,29 @@ export function buildUnsignedAuthTokenRequest(
   const policyXml = params.authorizationPolicy !== undefined ? authorizationPolicyXml(params.authorizationPolicy) : '';
   const dsNamespace = includeDsNamespace ? ` xmlns:ds="${DS_NS}"` : '';
   const schemaNamespaces = ` xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`;
-  const xml = `<AuthTokenRequest xmlns="${AUTH_NAMESPACE}"${schemaNamespaces}${dsNamespace}><Challenge>${params.challenge}</Challenge><ContextIdentifier>${contextXml}</ContextIdentifier><SubjectIdentifierType>${params.subjectIdentifierType}</SubjectIdentifierType>${policyXml}</AuthTokenRequest>`;
-  return includeXmlDeclaration ? `<?xml version="1.0" encoding="utf-8"?>${xml}` : xml;
+  const xml = `<AuthTokenRequest xmlns="${AUTH_NAMESPACE}"${schemaNamespaces}${dsNamespace}><Challenge>${escapeXmlText(params.challenge)}</Challenge><ContextIdentifier>${contextXml}</ContextIdentifier><SubjectIdentifierType>${escapeXmlText(params.subjectIdentifierType)}</SubjectIdentifierType>${policyXml}</AuthTokenRequest>`;
+  return includeXmlDeclaration ? XML_DECLARATION + xml : xml;
 }
 
 function buildContextIdentifier(context: ContextIdentifier): string {
-  switch (context.type) {
+  const { type, value } = context;
+  switch (type) {
     case 'Nip':
-      return `<Nip>${context.value}</Nip>`;
     case 'InternalId':
-      return `<InternalId>${context.value}</InternalId>`;
     case 'NipVatUe':
-      return `<NipVatUe>${context.value}</NipVatUe>`;
     case 'PeppolId':
-      return `<PeppolId>${context.value}</PeppolId>`;
+      return `<${type}>${escapeXmlText(value)}</${type}>`;
     default:
-      throw new Error(`Unsupported context identifier type: ${context.type}`);
+      throw new Error(`Unsupported context identifier type: ${type}`);
   }
+}
+
+function escapeXmlText(value: string): string {
+  if (/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(value)) {
+    throw new Error('AuthTokenRequest contains characters outside XML 1.0');
+  }
+
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\r', '&#xD;');
 }
 
 function sha256Base64(content: string | Buffer): string {
@@ -138,6 +146,7 @@ function computeSignedPropertiesDigest(qualifyingPropertiesXml: string, _signedP
 function buildCertificateDetails(parsedCert: ParsedCertificate, passphrase?: string): {
   signatureMethod: string;
   signingTime: string;
+  certificateBase64: string;
   certificateDigestBase64: string;
   issuerName: string;
   subjectName: string;
@@ -154,6 +163,7 @@ function buildCertificateDetails(parsedCert: ParsedCertificate, passphrase?: str
   return {
     signatureMethod,
     signingTime,
+    certificateBase64: x509.raw.toString('base64'),
     certificateDigestBase64,
     issuerName,
     subjectName,
@@ -194,7 +204,7 @@ function buildSignedPropertiesXml(params: {
   serialNumberDecimal: string;
 }): string {
   // IMPORTANT: Use explicit end tags (not self-closing) to match C14N canonical form.
-  return `<xades:SignedProperties xmlns="${AUTH_NAMESPACE}" xmlns:ds="${DS_NS}" xmlns:xades="${XADES_NS}" Id="${params.signedPropertiesId}"><xades:SignedSignatureProperties Id="${params.signedSignaturePropertiesId}"><xades:SigningTime>${params.signingTime}</xades:SigningTime><xades:SigningCertificate><xades:Cert><xades:CertDigest><ds:DigestMethod Algorithm="${DIGEST_SHA256}"></ds:DigestMethod><ds:DigestValue>${params.certificateDigestBase64}</ds:DigestValue></xades:CertDigest><xades:IssuerSerial><ds:X509IssuerName>${params.issuerName}</ds:X509IssuerName><ds:X509SerialNumber>${params.serialNumberDecimal}</ds:X509SerialNumber></xades:IssuerSerial></xades:Cert></xades:SigningCertificate></xades:SignedSignatureProperties><xades:SignedDataObjectProperties Id="${params.signedDataObjectPropertiesId}"><xades:DataObjectFormat ObjectReference="#${params.referenceId}"><xades:MimeType>text/xml</xades:MimeType></xades:DataObjectFormat></xades:SignedDataObjectProperties></xades:SignedProperties>`;
+  return `<xades:SignedProperties xmlns="${AUTH_NAMESPACE}" xmlns:ds="${DS_NS}" xmlns:xades="${XADES_NS}" Id="${params.signedPropertiesId}"><xades:SignedSignatureProperties Id="${params.signedSignaturePropertiesId}"><xades:SigningTime>${params.signingTime}</xades:SigningTime><xades:SigningCertificate><xades:Cert><xades:CertDigest><ds:DigestMethod Algorithm="${DIGEST_SHA256}"></ds:DigestMethod><ds:DigestValue>${params.certificateDigestBase64}</ds:DigestValue></xades:CertDigest><xades:IssuerSerial><ds:X509IssuerName>${escapeXmlText(params.issuerName)}</ds:X509IssuerName><ds:X509SerialNumber>${params.serialNumberDecimal}</ds:X509SerialNumber></xades:IssuerSerial></xades:Cert></xades:SigningCertificate></xades:SignedSignatureProperties><xades:SignedDataObjectProperties Id="${params.signedDataObjectPropertiesId}"><xades:DataObjectFormat ObjectReference="#${params.referenceId}"><xades:MimeType>text/xml</xades:MimeType></xades:DataObjectFormat></xades:SignedDataObjectProperties></xades:SignedProperties>`;
 }
 
 function buildQualifyingPropertiesXml(signatureId: string, qualifyingPropertiesId: string, signedPropertiesXml: string): string {
@@ -208,7 +218,7 @@ function buildKeyInfoXml(
   subjectName: string,
   serialNumberDecimal: string
 ): string {
-  return `<ds:KeyInfo Id="${keyInfoId}"><ds:X509Data><ds:X509IssuerSerial><ds:X509IssuerName>${issuerName}</ds:X509IssuerName><ds:X509SerialNumber>${serialNumberDecimal}</ds:X509SerialNumber></ds:X509IssuerSerial><ds:X509SubjectName>${subjectName}</ds:X509SubjectName><ds:X509Certificate>${certificateBase64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>`;
+  return `<ds:KeyInfo Id="${keyInfoId}"><ds:X509Data><ds:X509IssuerSerial><ds:X509IssuerName>${escapeXmlText(issuerName)}</ds:X509IssuerName><ds:X509SerialNumber>${serialNumberDecimal}</ds:X509SerialNumber></ds:X509IssuerSerial><ds:X509SubjectName>${escapeXmlText(subjectName)}</ds:X509SubjectName><ds:X509Certificate>${certificateBase64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>`;
 }
 
 function signRawSignedInfo(
@@ -237,13 +247,6 @@ function loadPrivateKey(privateKeyPem: string, passphrase?: string) {
   } catch {
     return createPrivateKey({ key: privateKeyPem });
   }
-}
-
-function encodeCertificate(certificatePem: string): string {
-  return certificatePem
-    .replace(/-----BEGIN CERTIFICATE-----/g, '')
-    .replace(/-----END CERTIFICATE-----/g, '')
-    .replace(/\r?\n/g, '');
 }
 
 function toDecimalSerial(serialNumber: string): string {

@@ -173,10 +173,12 @@ export function formatDateForQR(isoDate: string): string {
  * Base64URL uses - and _ instead of + and /, and removes padding =
  */
 export function toBase64URL(base64: string): string {
-  return base64
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+  let end = base64.length;
+  while (end > 0 && base64[end - 1] === '=') {
+    end--;
+  }
+
+  return base64.slice(0, end).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 /**

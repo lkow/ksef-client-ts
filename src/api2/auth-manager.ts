@@ -27,6 +27,7 @@ export class DefaultAuthManager implements AuthManager {
   }
 
   setAccessToken(token: string | undefined): void {
+    if (this.accessToken !== token) this.refreshPromise = null;
     this.accessToken = token;
   }
 
@@ -35,6 +36,7 @@ export class DefaultAuthManager implements AuthManager {
   }
 
   setRefreshToken(token: string | undefined): void {
+    if (this.refreshToken !== token) this.refreshPromise = null;
     this.refreshToken = token;
   }
 
@@ -43,15 +45,17 @@ export class DefaultAuthManager implements AuthManager {
       return this.refreshPromise;
     }
 
-    this.refreshPromise = this.refreshFn()
+    const refresh = this.refreshFn()
       .then((newToken) => {
+        if (this.refreshPromise !== refresh) return null;
         this.accessToken = newToken ?? undefined;
         return newToken;
       })
       .finally(() => {
-        this.refreshPromise = null;
+        if (this.refreshPromise === refresh) this.refreshPromise = null;
       });
 
-    return this.refreshPromise;
+    this.refreshPromise = refresh;
+    return refresh;
   }
 }

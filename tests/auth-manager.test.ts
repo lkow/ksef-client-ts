@@ -42,4 +42,29 @@ describe('DefaultAuthManager', () => {
     expect(manager.getAccessToken()).toBeUndefined();
     expect(manager.getRefreshToken()).toBe('refresh-token');
   });
+
+  it('discards a refresh from a replaced session without disrupting the new refresh', async () => {
+    let completeFirst!: (token: string) => void;
+    let completeSecond!: (token: string) => void;
+    const refresh = vi.fn()
+      .mockReturnValueOnce(new Promise<string>(resolve => { completeFirst = resolve; }))
+      .mockReturnValueOnce(new Promise<string>(resolve => { completeSecond = resolve; }));
+    const manager = new DefaultAuthManager(refresh, 'first-access', 'first-refresh');
+
+    const first = manager.onUnauthorized();
+    manager.setAccessToken('second-access');
+    manager.setRefreshToken('second-refresh');
+    const second = manager.onUnauthorized();
+
+    completeFirst('updated-first-access');
+    await expect(first).resolves.toBeNull();
+    expect(manager.getAccessToken()).toBe('second-access');
+    const concurrent = manager.onUnauthorized();
+
+    completeSecond('updated-second-access');
+    await expect(second).resolves.toBe('updated-second-access');
+    await expect(concurrent).resolves.toBe('updated-second-access');
+    expect(manager.getAccessToken()).toBe('updated-second-access');
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
 });

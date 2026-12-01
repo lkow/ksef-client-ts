@@ -65,9 +65,24 @@ export class HttpClient {
 
   async request<T = any>(requestOptions: HttpRequestOptions): Promise<HttpResponse<T>> {
     const url = new URL(requestOptions.url);
+    const authManager = this.authManager;
+    const managedAccessToken = authManager?.getAccessToken();
+    const managedRefreshToken = authManager?.getRefreshToken();
+    const explicitAuthorization = this.getHeader(requestOptions.headers, 'authorization')
+      ?? this.getHeader(this.options.headers, 'authorization');
+    const managedAuthorization = managedAccessToken ? `Bearer ${managedAccessToken}` : undefined;
+    const authorization = explicitAuthorization ?? managedAuthorization;
+    const canRefresh = Boolean(managedAccessToken) && (
+      explicitAuthorization === undefined
+      || explicitAuthorization.match(/^Bearer +(\S+)$/i)?.[1] === managedAccessToken
+    );
+    let headers = { ...this.options.headers, ...requestOptions.headers };
+    if (authorization !== undefined) {
+      headers = this.setAuthorizationHeader(headers, authorization);
+    }
+    let currentOptions = { ...requestOptions, headers };
     let lastError: Error | undefined;
     let authRetryAttempted = false;
-    let currentOptions = this.prepareRequestOptions(requestOptions);
     const maxRetries = currentOptions.maxRetries ?? this.options.maxRetries;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -77,23 +92,30 @@ export class HttpClient {
           await this.rateLimiter.acquireToken();
         }
 
-        const requestWithAuth = this.withManagedAuthorization(currentOptions);
-        const response = await this.executeRequest<T>(requestWithAuth, url);
-        this.emitSystemWarnings(response, requestWithAuth, url);
+        const response = await this.executeRequest<T>(currentOptions, url);
+        this.emitSystemWarnings(response, currentOptions, url);
         return response;
       } catch (error) {
         lastError = error instanceof Error ? error : new Error('Unknown error');
 
         if (
           error instanceof AuthenticationError &&
-          this.authManager &&
+          authManager &&
+          canRefresh &&
           !currentOptions.skipAuthRetry &&
           !authRetryAttempted &&
-          attempt < maxRetries
+          attempt < maxRetries &&
+          this.authManager === authManager &&
+          authManager.getAccessToken() === managedAccessToken &&
+          authManager.getRefreshToken() === managedRefreshToken
         ) {
           authRetryAttempted = true;
-          const refreshedAccessToken = await this.authManager.onUnauthorized();
-          if (refreshedAccessToken) {
+          const refreshedAccessToken = await authManager.onUnauthorized();
+          const currentAccessToken = authManager.getAccessToken();
+          if (refreshedAccessToken && this.authManager === authManager &&
+            authManager.getRefreshToken() === managedRefreshToken &&
+            (currentAccessToken === managedAccessToken || currentAccessToken === refreshedAccessToken)
+          ) {
             currentOptions = {
               ...currentOptions,
               headers: this.setAuthorizationHeader(
@@ -153,7 +175,6 @@ export class HttpClient {
         'User-Agent': this.options.userAgent,
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        ...this.options.headers,
         ...requestOptions.headers
       };
 
@@ -300,44 +321,12 @@ export class HttpClient {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
-  private prepareRequestOptions(requestOptions: HttpRequestOptions): HttpRequestOptions {
-    return {
-      ...requestOptions,
-      headers: { ...(requestOptions.headers ?? {}) }
-    };
-  }
-
-  private withManagedAuthorization(requestOptions: HttpRequestOptions): HttpRequestOptions {
-    const accessToken = this.authManager?.getAccessToken();
-    if (!accessToken || this.hasAuthorizationHeader(requestOptions.headers)) {
-      return requestOptions;
+  private setAuthorizationHeader(headers: Record<string, string>, value: string): Record<string, string> {
+    const merged = { ...headers };
+    for (const key of Object.keys(merged)) {
+      if (key.toLowerCase() === 'authorization') delete merged[key];
     }
-
-    return {
-      ...requestOptions,
-      headers: this.setAuthorizationHeader(requestOptions.headers, `Bearer ${accessToken}`)
-    };
-  }
-
-  private hasAuthorizationHeader(headers?: Record<string, string>): boolean {
-    if (!headers) {
-      return false;
-    }
-
-    return Object.keys(headers).some((key) => key.toLowerCase() === 'authorization');
-  }
-
-  private setAuthorizationHeader(
-    headers: Record<string, string> | undefined,
-    value: string
-  ): Record<string, string> {
-    const merged = { ...(headers ?? {}) };
-    const existingKey = Object.keys(merged).find((key) => key.toLowerCase() === 'authorization');
-    if (existingKey) {
-      merged[existingKey] = value;
-    } else {
-      merged.Authorization = value;
-    }
+    merged.Authorization = value;
     return merged;
   }
 
@@ -370,7 +359,8 @@ export class HttpClient {
     }
   }
 
-  private getHeader(headers: Record<string, string>, name: string): string | undefined {
+  private getHeader(headers: Record<string, string> | undefined, name: string): string | undefined {
+    if (!headers) return undefined;
     const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name);
     return key ? headers[key] : undefined;
   }

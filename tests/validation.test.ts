@@ -3,6 +3,7 @@ import {
   validateApiV2ContextIdentifier,
   validateApiV2IndirectTargetIdentifier,
   validateApiV2SubjectIdentifier,
+  validateEmail,
   validateFingerprint,
   validateIdDocument,
   validateInternalId,
@@ -14,6 +15,15 @@ import {
 } from '../src/utils/validation.js';
 
 describe('validation utilities', () => {
+  it('keeps the existing email format requirements', () => {
+    expect(validateEmail('first.last+tag@sub.example.com')).toBe(true);
+    expect(validateEmail('a@b.c.')).toBe(true);
+    expect(validateEmail('a@.pl')).toBe(false);
+    expect(validateEmail('a@b.')).toBe(false);
+    expect(validateEmail('a@b@c.pl')).toBe(false);
+    expect(validateEmail('a@b.pl\n')).toBe(false);
+  });
+
   it('validates NIP strictly', () => {
     expect(validateNIP('9876543210')).toBe(true);
     expect(validateNIP('9876543211')).toBe(false);

@@ -108,7 +108,7 @@ describe('HttpClient AuthManager integration', () => {
     expect((response.data as { authorization?: string }).authorization).toBe('Bearer managed-access-token');
   });
 
-  it('refreshes once after 401 and retries with the new token', async () => {
+  it.each([undefined, { authorization: 'bearer managed-access-token' }])('refreshes the managed session after 401 with headers %j', async (headers) => {
     const onUnauthorized = vi.fn(async () => 'refreshed-access-token');
     const authManager = createStubAuthManager({ onUnauthorized });
     const run = vi.fn()
@@ -124,15 +124,80 @@ describe('HttpClient AuthManager integration', () => {
     const response = await client.request({
       method: 'GET',
       url: 'https://example.com/secure',
-      headers: {
-        Authorization: 'Bearer stale-access-token'
-      }
+      ...(headers ? { headers } : {})
     });
 
     expect(response.data).toEqual({ ok: true });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledTimes(2);
     expect(run.mock.calls[1]?.[0].headers?.Authorization).toBe('Bearer refreshed-access-token');
+  });
+
+  it('preserves a caller credential on 401 from a legacy service', async () => {
+    const onUnauthorized = vi.fn(async () => 'refreshed-access-token');
+    const error = new AuthenticationError('Expired', { statusCode: 401 });
+    const run = vi.fn().mockRejectedValue(error);
+    const client = new TestHttpClient(run, { authManager: createStubAuthManager({ onUnauthorized }) });
+
+    await expect(new AuthenticationV2Service(client, 'test').redeemTokens('caller-credential')).rejects.toBe(error);
+
+    expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      headers: { Authorization: 'Bearer caller-credential' }
+    }));
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, 'Basic fixture'],
+    [{ authorization: 'Bearer caller-credential' }, 'Bearer caller-credential']
+  ] as const)('respects explicit authorization across default and request headers %j', async (headers, expected) => {
+    const onUnauthorized = vi.fn();
+    const error = new AuthenticationError('Expired', { statusCode: 401 });
+    const run = vi.fn().mockRejectedValue(error);
+    const client = new TestHttpClient(run, {
+      authManager: createStubAuthManager({ onUnauthorized }),
+      headers: { Authorization: 'Basic fixture' }
+    });
+
+    await expect(client.request({
+      method: 'GET', url: 'https://example.com/secure', ...(headers ? { headers } : {})
+    })).rejects.toBe(error);
+
+    expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ headers: { Authorization: expected } }));
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh an in-flight request after its managed session changes', async () => {
+    const onUnauthorized = vi.fn();
+    const authManager = createStubAuthManager({ onUnauthorized });
+    const error = new AuthenticationError('Expired', { statusCode: 401 });
+    const run = vi.fn(async () => {
+      authManager.setAccessToken('another-access-token');
+      authManager.setRefreshToken('another-refresh-token');
+      throw error;
+    });
+    const client = new TestHttpClient(run, { authManager });
+
+    await expect(client.request({ method: 'GET', url: 'https://example.com/secure' })).rejects.toBe(error);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('does not replay a request when its credentials change during refresh', async () => {
+    const authManager = createStubAuthManager();
+    authManager.onUnauthorized = async () => {
+      authManager.setAccessToken('another-access-token');
+      authManager.setRefreshToken('another-refresh-token');
+      return 'new-access-token';
+    };
+    const error = new AuthenticationError('Expired', { statusCode: 401 });
+    const run = vi.fn().mockRejectedValue(error);
+    const client = new TestHttpClient(run, { authManager });
+
+    await expect(client.request({ method: 'GET', url: 'https://example.com/secure' })).rejects.toBe(error);
+
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('does not refresh if a 401 arrives on the final attempt', async () => {

@@ -85,7 +85,7 @@ The four analytical tools in [`scripts/`](scripts/README.md) help inspect signat
 
 ## AuthManager (auto refresh)
 
-`KsefApiV2Client` now exposes a built-in `authManager` that can store access/refresh tokens and refresh access tokens automatically after HTTP 401.
+`KsefApiV2Client` exposes a built-in `authManager` that can store access/refresh tokens and refresh access tokens automatically after HTTP 401. Automatic refresh applies when the request uses the access token still managed by that client. For a request with another explicit credential, handle a 401 by refreshing or reauthenticating that session explicitly. `setAuthenticationTokens` replaces both stored tokens, so omitting `refreshToken` clears the previous one.
 
 ```ts
 import { KsefApiV2Client } from '@ksef/client';
@@ -258,15 +258,13 @@ Each method throws if invoked against production to make the TE-only contract ex
 
 ## Development toolchain
 
-Use pnpm 11.7.0 with Node 20.19+ on the Node 20 line, Node 22.12+ on the Node 22 line,
-or Node 24+. CI verifies Node 22 and 24. The SDK runtime requirement remains Node 20+; the newer requirement
-is for the build/test tools, not applications consuming the published library.
+Use pnpm 11.29.0 with a patched Node 22 or 24, the versions verified in CI. The SDK declares a Node 20+ runtime minimum. Use a supported Node release in production.
 
 Vitest, its UI and V8 coverage provider are upgraded together. Vite is an explicit development
 dependency so the test runner cannot retain an incompatible older peer from the lockfile.
 `pnpm-workspace.yaml` has a scoped minimatch override for typescript-estree 6.21.0 because
-GHSA-g3hv-75wg-m249 is fixed only in minimatch 11.0.1+. Remove that override when the parser's
-own dependency range includes the fix. tsup stays at 8.5.0 to preserve its declaration output,
+the parser requests minimatch 9 and the security fixes require minimatch 11.0.8 or later. Remove that override when the parser's
+own dependency range includes the fixes. tsup stays at 8.5.0 to preserve its declaration output,
 with esbuild upgraded through a second scoped override for GHSA-g7r4-m6w7-qqqr. ESLint configuration and application lint rules are unchanged.
 
 Run `pnpm audit --audit-level low` to check the complete dependency graph. CI runs the same

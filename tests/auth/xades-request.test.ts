@@ -1,12 +1,13 @@
+import { X509Certificate } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import * as forge from 'node-forge';
 import { DOMParser } from '@xmldom/xmldom';
 import { SignedXml } from 'xml-crypto';
-import { buildSignedAuthTokenRequest } from '../../src/api2/auth/xades-request.js';
+import { buildSignedAuthTokenRequest, buildUnsignedAuthTokenRequest } from '../../src/api2/auth/xades-request.js';
 import type { CertificateCredentials } from '../../src/types/auth.js';
 
 // Generate a test certificate and private key
-function generateTestCredentials(): CertificateCredentials {
+function generateTestCredentials(commonName = 'Test Certificate'): CertificateCredentials {
   const keys = forge.pki.rsa.generateKeyPair(2048);
   const cert = forge.pki.createCertificate();
   
@@ -17,7 +18,7 @@ function generateTestCredentials(): CertificateCredentials {
   cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + 1);
   
   const attrs = [
-    { name: 'commonName', value: 'Test Certificate' },
+    { name: 'commonName', value: commonName },
     { name: 'countryName', value: 'PL' },
     { name: 'organizationName', value: 'Test Org' }
   ];
@@ -36,6 +37,39 @@ function generateTestCredentials(): CertificateCredentials {
     password: 'test-password'
   };
 }
+
+function verifyRsaSignature(xml: string): boolean {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const signature = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature')[0]!;
+  const cert = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'X509Certificate')[0]!.textContent;
+  const verifier = new SignedXml({ publicCert: `-----BEGIN CERTIFICATE-----\n${cert}\n-----END CERTIFICATE-----` });
+  // The KSeF auth builder uses a legacy URI for RSA-SHA256.
+  verifier.SignatureAlgorithms['http://www.w3.org/2000/09/xmldsig#rsa-sha256'] =
+    verifier.SignatureAlgorithms['http://www.w3.org/2001/04/xmldsig-more#rsa-sha256'];
+  verifier.loadSignature(signature);
+  return verifier.checkSignature(xml);
+}
+
+describe('buildUnsignedAuthTokenRequest', () => {
+  it('round-trips challenge and context values as XML text', () => {
+    const challenge = 'A & B < C > D\r\n';
+    const value = 'Department & <Accounts>';
+    const result = buildUnsignedAuthTokenRequest({
+      challenge, contextIdentifier: { type: 'PeppolId', value }, subjectIdentifierType: 'certificateSubject'
+    });
+    const doc = new DOMParser().parseFromString(result, 'application/xml');
+
+    expect(doc.getElementsByTagName('Challenge')[0]!.textContent).toBe(challenge);
+    expect(doc.getElementsByTagName('PeppolId')[0]!.textContent).toBe(value);
+  });
+
+  it('rejects characters that cannot be represented in XML 1.0', () => {
+    expect(() => buildUnsignedAuthTokenRequest({
+      challenge: 'invalid\u0000text', contextIdentifier: { type: 'Nip', value: '1234567890' },
+      subjectIdentifierType: 'certificateSubject'
+    })).toThrow('characters outside XML 1.0');
+  });
+});
 
 describe('buildSignedAuthTokenRequest', () => {
   const credentials = generateTestCredentials();
@@ -239,20 +273,25 @@ describe('buildSignedAuthTokenRequest', () => {
       subjectIdentifierType: 'certificateSubject',
       authorizationPolicy: { allowedIps: { ip4Addresses: ['192.0.2.1'], ip4Masks: ['198.51.100.0/24'] } }
     }, credentials);
-    const verify = (xml: string) => {
-      const doc = new DOMParser().parseFromString(xml, 'application/xml');
-      const signature = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature')[0]!;
-      const cert = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'X509Certificate')[0]!.textContent;
-      const verifier = new SignedXml({ publicCert: `-----BEGIN CERTIFICATE-----\n${cert}\n-----END CERTIFICATE-----` });
-      // The existing MF auth builder uses this legacy URI for RSA-SHA256.
-      // Verify its cryptography without changing the wire algorithm identifier in this patch.
-      verifier.SignatureAlgorithms['http://www.w3.org/2000/09/xmldsig#rsa-sha256'] =
-        verifier.SignatureAlgorithms['http://www.w3.org/2001/04/xmldsig-more#rsa-sha256'];
-      verifier.loadSignature(signature);
-      return verifier.checkSignature(xml);
-    };
-    expect(verify(result)).toBe(true);
-    expect(verify(result.replace('192.0.2.1', '192.0.2.2'))).toBe(false);
+    expect(verifyRsaSignature(result)).toBe(true);
+    expect(verifyRsaSignature(result.replace('192.0.2.1', '192.0.2.2'))).toBe(false);
   });
 
+  it('verifies a signature with XML punctuation in the request and certificate names', () => {
+    const commonName = 'Firma & <Biuro> $&';
+    const challenge = 'A & B\r\n';
+    const result = buildSignedAuthTokenRequest({
+      challenge, contextIdentifier: { type: 'PeppolId', value: 'A < B' }, subjectIdentifierType: 'certificateSubject'
+    }, generateTestCredentials(commonName));
+    const doc = new DOMParser().parseFromString(result, 'application/xml');
+    const ds = 'http://www.w3.org/2000/09/xmldsig#';
+    const encodedCertificate = doc.getElementsByTagNameNS(ds, 'X509Certificate')[0]!.textContent ?? '';
+    const certificate = new X509Certificate(Buffer.from(encodedCertificate, 'base64'));
+
+    expect(doc.getElementsByTagName('Challenge')[0]!.textContent).toBe(challenge);
+    expect(doc.getElementsByTagNameNS(ds, 'X509IssuerName')[0]!.textContent).toBe(certificate.issuer);
+    expect(doc.getElementsByTagNameNS(ds, 'X509IssuerName')[1]!.textContent).toBe(certificate.issuer);
+    expect(doc.getElementsByTagNameNS(ds, 'X509SubjectName')[0]!.textContent).toBe(certificate.subject);
+    expect(verifyRsaSignature(result)).toBe(true);
+  });
 });

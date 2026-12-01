@@ -383,8 +383,17 @@ export function validateFileSize(sizeInBytes: number, maxSizeInMB = 10): void {
  * Validate email format
  */
 export function validateEmail(email: string): boolean {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
+  if (typeof email !== 'string') {
+    return false;
+  }
+
+  const at = email.indexOf('@');
+  if (at <= 0 || email.indexOf('@', at + 1) !== -1 || /\s/.test(email)) {
+    return false;
+  }
+
+  const dot = email.indexOf('.', at + 2);
+  return dot !== -1 && dot < email.length - 1;
 }
 
 /**
