@@ -3,6 +3,8 @@ export interface AuthManager {
   setAccessToken(token: string | undefined): void;
   getRefreshToken(): string | undefined;
   setRefreshToken(token: string | undefined): void;
+  /** Stable across automatic refreshes. Replace it when credentials are explicitly changed. */
+  getSessionId?(): symbol;
   onUnauthorized(): Promise<string | null>;
 }
 
@@ -11,6 +13,7 @@ export class DefaultAuthManager implements AuthManager {
   private refreshToken: string | undefined;
   private readonly refreshFn: () => Promise<string | null>;
   private refreshPromise: Promise<string | null> | null = null;
+  private sessionId = Symbol();
 
   constructor(
     refreshFn: () => Promise<string | null>,
@@ -27,7 +30,7 @@ export class DefaultAuthManager implements AuthManager {
   }
 
   setAccessToken(token: string | undefined): void {
-    if (this.accessToken !== token) this.refreshPromise = null;
+    if (this.accessToken !== token) this.invalidateSession();
     this.accessToken = token;
   }
 
@@ -36,8 +39,17 @@ export class DefaultAuthManager implements AuthManager {
   }
 
   setRefreshToken(token: string | undefined): void {
-    if (this.refreshToken !== token) this.refreshPromise = null;
+    if (this.refreshToken !== token) this.invalidateSession();
     this.refreshToken = token;
+  }
+
+  getSessionId(): symbol {
+    return this.sessionId;
+  }
+
+  private invalidateSession(): void {
+    this.sessionId = Symbol();
+    this.refreshPromise = null;
   }
 
   async onUnauthorized(): Promise<string | null> {

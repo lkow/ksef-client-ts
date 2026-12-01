@@ -68,6 +68,10 @@ export class HttpClient {
     const authManager = this.authManager;
     const managedAccessToken = authManager?.getAccessToken();
     const managedRefreshToken = authManager?.getRefreshToken();
+    const managedSessionId = authManager?.getSessionId?.();
+    const isSameManagedSession = () => this.authManager === authManager
+      && authManager?.getSessionId?.() === managedSessionId
+      && authManager?.getRefreshToken() === managedRefreshToken;
     const explicitAuthorization = this.getHeader(requestOptions.headers, 'authorization')
       ?? this.getHeader(this.options.headers, 'authorization');
     const managedAuthorization = managedAccessToken ? `Bearer ${managedAccessToken}` : undefined;
@@ -105,15 +109,20 @@ export class HttpClient {
           !currentOptions.skipAuthRetry &&
           !authRetryAttempted &&
           attempt < maxRetries &&
-          this.authManager === authManager &&
-          authManager.getAccessToken() === managedAccessToken &&
-          authManager.getRefreshToken() === managedRefreshToken
+          isSameManagedSession()
         ) {
           authRetryAttempted = true;
-          const refreshedAccessToken = await authManager.onUnauthorized();
+          const accessTokenAt401 = authManager.getAccessToken();
+          let refreshedAccessToken: string | null | undefined;
+          if (accessTokenAt401 === managedAccessToken) {
+            refreshedAccessToken = await authManager.onUnauthorized();
+          } else if (managedSessionId !== undefined) {
+            // A concurrent request already refreshed the token for this session.
+            refreshedAccessToken = accessTokenAt401;
+          }
+
           const currentAccessToken = authManager.getAccessToken();
-          if (refreshedAccessToken && this.authManager === authManager &&
-            authManager.getRefreshToken() === managedRefreshToken &&
+          if (refreshedAccessToken && isSameManagedSession() &&
             (currentAccessToken === managedAccessToken || currentAccessToken === refreshedAccessToken)
           ) {
             currentOptions = {

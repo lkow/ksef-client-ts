@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { HttpClient, type HttpRequestOptions, type HttpResponse } from '../../src/utils/http.js';
 import { AuthenticationError, KsefApiError } from '../../src/types/common.js';
 import { RateLimitError } from '../../src/types/limits.js';
-import type { AuthManager } from '../../src/api2/auth-manager.js';
+import { DefaultAuthManager, type AuthManager } from '../../src/api2/auth-manager.js';
 import type { HttpClientOptions } from '../../src/types/config.js';
 import { AuthenticationV2Service } from '../../src/api2/services/authentication.js';
 import { AuthSessionService } from '../../src/api2/services/auth-sessions.js';
@@ -145,6 +145,49 @@ describe('HttpClient AuthManager integration', () => {
       headers: { Authorization: 'Bearer caller-credential' }
     }));
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('reuses a token refreshed by another request before the second 401 arrives', async () => {
+    const refresh = vi.fn(async () => 'refreshed-access-token');
+    const authManager = new DefaultAuthManager(refresh, 'expired-access-token', 'refresh-token');
+    const error = new AuthenticationError('Expired', { statusCode: 401 });
+    let rejectSecond!: (error: Error) => void;
+    const secondResponse = new Promise<HttpResponse>((_resolve, reject) => { rejectSecond = reject; });
+    const ok = { status: 200, statusText: 'OK', headers: {}, data: null };
+    const run = vi.fn()
+      .mockRejectedValueOnce(error)
+      .mockReturnValueOnce(secondResponse)
+      .mockResolvedValue(ok);
+    const client = new TestHttpClient(run, { authManager });
+    const options = { method: 'GET', url: 'https://example.com/secure' } as const;
+
+    const first = client.request(options);
+    const second = client.request(options);
+    await expect(first).resolves.toEqual(ok);
+    rejectSecond(error);
+    await expect(second).resolves.toEqual(ok);
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls.map(([request]) => request.headers?.Authorization)).toEqual([
+      'Bearer expired-access-token', 'Bearer expired-access-token',
+      'Bearer refreshed-access-token', 'Bearer refreshed-access-token'
+    ]);
+  });
+
+  it('does not reuse an explicitly replaced token even when the refresh token is unchanged', async () => {
+    const refresh = vi.fn(async () => 'refreshed-access-token');
+    const authManager = new DefaultAuthManager(refresh, 'expired-access-token', 'refresh-token');
+    const error = new AuthenticationError('Expired', { statusCode: 401 });
+    const run = vi.fn(async () => {
+      authManager.setAccessToken('replacement-access-token');
+      throw error;
+    });
+    const client = new TestHttpClient(run, { authManager });
+
+    await expect(client.request({ method: 'GET', url: 'https://example.com/secure' })).rejects.toBe(error);
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it.each([
