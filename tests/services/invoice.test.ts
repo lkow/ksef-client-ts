@@ -268,7 +268,27 @@ describe('InvoiceV2Service', () => {
       expect(result.hash).toBe('invoice-hash-base64');
     });
 
-    it('handles missing hash header', async () => {
+    it('returns the dates from the response headers', async () => {
+      mockHttpClient.mockResponse('<Invoice/>', {
+        headers: {
+          'x-ms-meta-hash': 'invoice-hash-base64',
+          'x-ms-meta-acquisition-date': '2026-12-01T10:00:00Z',
+          'x-ms-meta-permanent-storage-date': '2026-12-01T10:00:01Z'
+        }
+      });
+
+      const service = new InvoiceV2Service(mockHttpClient as any, 'test');
+      const result = await service.getInvoiceByKsefNumber('token', '12345678901234567890123456789012345');
+
+      expect(result).toStrictEqual({
+        xml: '<Invoice/>',
+        hash: 'invoice-hash-base64',
+        acquisitionDate: '2026-12-01T10:00:00Z',
+        permanentStorageDate: '2026-12-01T10:00:01Z'
+      });
+    });
+
+    it('preserves the result when all metadata headers are absent', async () => {
       mockHttpClient.mockResponse('<?xml version="1.0"?><Invoice>...</Invoice>', {
         headers: {}
       });
@@ -277,8 +297,10 @@ describe('InvoiceV2Service', () => {
 
       const result = await service.getInvoiceByKsefNumber('token', '12345678901234567890123456789012345');
 
-      expect(result.xml).toBe('<?xml version="1.0"?><Invoice>...</Invoice>');
-      expect(result.hash).toBeNull();
+      expect(result).toStrictEqual({
+        xml: '<?xml version="1.0"?><Invoice>...</Invoice>',
+        hash: null
+      });
     });
   });
 

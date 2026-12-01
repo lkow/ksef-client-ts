@@ -186,8 +186,9 @@ nor payment settlement. Use the paginated `queryInvoices` API to check invoice m
 - `client.tokens`: wraps `/tokens` CRUD so you can generate, page through, or revoke authentication tokens; statuses mirror `tokeny-ksef.md`.
 - Use `KsefApiV2.AuthSessionService` directly when you need to list or revoke `/auth/sessions` entries (`auth/sesje.md` contract).
 
-KSeF 2.10.0 adds opt-in methods available on TE (`environment: 'test'`) during the rollout.
-Existing methods retain their original endpoints. Use the new methods once your target environment supports them.
+KSeF 2.10 adds opt-in authentication, session, and token methods. In 2.10.1, token
+operations are scheduled for TEST on 25 November 2026, DEMO on 30 December 2026,
+and PROD on 1 January 2027. Existing methods retain their original endpoints.
 
 - `client.authentication.getAuthenticationStatusRev2` and `AuthSessionService.listSessionsRev2` return the structured `authenticationMethodInfo`.
 - `client.tokens.generateTokenRev2`, `queryTokensRev2`, and `getTokenRev2` support validity dates and structured token metadata.
