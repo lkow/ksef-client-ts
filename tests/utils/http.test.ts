@@ -1,5 +1,58 @@
-import { describe, it, expect } from 'vitest';
-import { buildQueryString, createRequestBody } from '../../src/utils/http.js';
+import { EventEmitter } from 'node:events';
+import { IncomingMessage, type ClientRequest } from 'node:http';
+import { request, type RequestOptions } from 'node:https';
+import { Socket } from 'node:net';
+import { describe, it, expect, vi } from 'vitest';
+import { HttpClient, buildQueryString, createRequestBody } from '../../src/utils/http.js';
+
+vi.mock('node:https', async (importOriginal) => ({
+  ...await importOriginal<typeof import('node:https')>(),
+  request: vi.fn()
+}));
+
+describe('HttpClient response decoding', () => {
+  it.each([
+    {
+      contentType: 'application/xml',
+      body: '<miasto>Łódź</miasto>',
+      expected: '<miasto>Łódź</miasto>'
+    },
+    {
+      contentType: 'application/json',
+      body: '{"miasto":"Łódź"}',
+      expected: { miasto: 'Łódź' }
+    }
+  ])('preserves UTF-8 characters split across $contentType chunks', async ({ contentType, body, expected }) => {
+    const bytes = Buffer.from(body);
+    const splitAt = bytes.indexOf(Buffer.from('Ł')) + 1;
+    const requestWithOptions: (
+      options: RequestOptions,
+      onResponse: (response: IncomingMessage) => void
+    ) => ClientRequest = request;
+    vi.mocked(requestWithOptions).mockImplementationOnce((_options, onResponse) => {
+      const response = new IncomingMessage(new Socket());
+      response.statusCode = 200;
+      response.headers = { 'content-type': contentType };
+
+      return Object.assign(new EventEmitter(), {
+        end() {
+          onResponse(response);
+          response.push(bytes.subarray(0, splitAt));
+          response.push(bytes.subarray(splitAt));
+          response.push(null);
+        }
+      }) as ClientRequest;
+    });
+
+    const response = await new HttpClient({ maxRetries: 0 }).request({
+      method: 'GET',
+      url: 'https://example.invalid/invoice',
+      headers: { Accept: contentType }
+    });
+
+    expect(response.data).toEqual(expected);
+  });
+});
 
 describe('buildQueryString', () => {
   it('builds query string from object', () => {
