@@ -202,8 +202,9 @@ export class HttpClient {
       };
 
       const req = request(requestConfig, (res) => {
+        res.setEncoding('utf8');
         let data = '';
-        
+
         res.on('data', (chunk) => {
           data += chunk;
         });
