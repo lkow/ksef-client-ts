@@ -22,6 +22,11 @@ export interface GenerateTokenResponse {
   token: string;
 }
 
+export interface TokenLimitsResponse {
+  limit: number;
+  remaining: number;
+}
+
 export interface TokenListItem {
   referenceNumber: TokenReferenceNumber;
   authorIdentifier: SubjectIdentifier;
