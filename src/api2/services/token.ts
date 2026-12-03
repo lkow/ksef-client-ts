@@ -14,6 +14,7 @@ import type {
   QueryTokensResponseRev2,
   AuthenticationTokenStatus,
   TokenAuthorIdentifierTypeFilterRev2,
+  TokenLimitsResponse,
   TokenStatusFilterRev2,
   TokenStatusResponse,
   TokenStatusResponseRev2
@@ -45,6 +46,20 @@ export class TokenService {
     environment: ApiV2Environment
   ) {
     this.baseUrl = API_V2_BASE_URLS[environment];
+  }
+
+  /** Reads the token limit and remaining quota for the supplied session's context (API 2.11.0+). */
+  async getLimits(accessToken: string): Promise<TokenLimitsResponse> {
+    const response = await this.httpClient.request<TokenLimitsResponse>({
+      method: 'GET',
+      url: `${this.baseUrl}${Routes.Tokens.limits}`,
+      headers: {
+        'Authorization': `Bearer ${accessToken}`
+      },
+      skipAuthRetry: true
+    });
+
+    return response.data;
   }
 
   async generateToken(

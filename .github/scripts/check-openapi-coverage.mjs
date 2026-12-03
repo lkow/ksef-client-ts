@@ -7,6 +7,13 @@ import ts from 'typescript';
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head']);
 const DEFAULT_UPSTREAM_SPEC_URL = 'https://api-demo.ksef.mf.gov.pl/docs/v2/openapi.json';
+const TE_SPEC_URL = 'https://api-test.ksef.mf.gov.pl/docs/v2/openapi.json';
+const TE_PREVIEW_OPERATIONS = new Set([
+  'GET /tokens/limits',
+  'POST /internal-ids',
+  'POST /internal-ids/{}',
+  'POST /internal-ids/query'
+]);
 
 const REPO_ROOT = process.cwd();
 const LOCAL_SPEC_PATH = path.join(REPO_ROOT, 'docs/reference/ksef-api-v2-openapi.json');
@@ -550,6 +557,19 @@ async function main() {
   }
 
   const specOperations = parseSpecOperations(localSpecJson);
+  const previewOperations = difference(TE_PREVIEW_OPERATIONS, specOperations);
+  if (previewOperations.length > 0) {
+    const teOperations = parseSpecOperations(await fetchJson(TE_SPEC_URL));
+    const undocumented = previewOperations.filter((operation) => !teOperations.has(operation));
+    if (undocumented.length > 0) {
+      throw new Error(`Preview operations missing from TEST OpenAPI: ${undocumented.join(', ')}`);
+    }
+
+    for (const operation of previewOperations) {
+      specOperations.add(operation);
+    }
+  }
+
   const implementationNotInSpec = difference(implementationOperations, specOperations)
     .filter((operation) => !isSpecExcludedOperation(operation));
   const specNotInImplementation = difference(specOperations, implementationOperations);
@@ -581,9 +601,11 @@ async function main() {
     throw new Error(lines.join('\n'));
   }
 
-  console.log(
-    `OpenAPI guard passed: ${specOperations.size} operations in sync (source: ${upstreamSpecUrl}).`
-  );
+  const primaryCount = specOperations.size - previewOperations.length;
+  console.log(`OpenAPI guard passed: ${primaryCount} operations in sync (source: ${upstreamSpecUrl}).`);
+  if (previewOperations.length > 0) {
+    console.log(`TEST preview operations verified: ${previewOperations.join(', ')} (source: ${TE_SPEC_URL}).`);
+  }
 }
 
 try {

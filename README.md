@@ -205,6 +205,22 @@ Use the rev2 status methods for tokens issued via rev2. On KSeF 2.10.0, the orig
 The rev2 methods use the credential passed by the caller. After a 401, refresh or reauthenticate the same session explicitly.
 Use `CollectiveIdentifierManage` in EU entity grants on environments running KSeF 2.10.0 or later.
 
+On environments running KSeF 2.11.0 or later, `client.tokens.getLimits(accessToken)` returns
+`{ limit, remaining }` for the supplied session's context. It requires `CredentialsRead` or
+`CredentialsManage`.
+
+### Internal identifiers
+
+On environments running KSeF 2.11.0 or later, `client.internalIds` manages units in the
+current NIP context. All three operations require `Owner` or `SubunitManage`.
+
+- `create(accessToken, { id, name })` registers a unit. Grant its administrator access separately using `client.permissions.grantSubunitPermissions`.
+- `updateName(accessToken, id, { name })` changes the unit name and keeps its identifier.
+- `query(accessToken, { id, name }, { pageSize, continuationToken })` returns one page. Pass the returned cursor to fetch the next page. An empty cursor marks the last page.
+
+The SDK sends creation and name changes once. If a response is lost, check the unit's
+current state with `query` before retrying.
+
 ## Rate limits
 
 Use `client.rateLimits.getEffectiveLimits(accessToken)` to fetch the current quotas advertised by `/api/v2/rate-limits` (same numbers as `limity/limity-api.md`). Helpers exported from `@ksef/client` convert those values into the `RateLimitConfig` shape consumed by the HTTP client.
@@ -240,9 +256,11 @@ const perEndpointConfig = getRateLimitConfigForEndpoint(
 await client.testData?.grantPermissions({ ... });
 await client.testData?.createSubject({ ... });
 await client.testData?.setSessionLimits(token, { onlineSession: {...}, batchSession: {...} });
+await client.testData?.expireTokenApproval(accessToken, referenceNumber);
 ```
 
-Each method throws if invoked against production to make the TE-only contract explicit.
+`expireTokenApproval` moves an `AwaitingApproval` token in the current context to
+`ApprovalExpired` on TE. Read the resulting state with `client.tokens.getTokenRev2`.
 
 ## Documentation map
 

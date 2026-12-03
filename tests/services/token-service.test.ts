@@ -10,6 +10,20 @@ describe('TokenService', () => {
     mockHttpClient.reset();
   });
 
+  it('reads the token limit and remaining quota using the supplied session', async () => {
+    const limits = { limit: 100, remaining: 0 };
+    mockHttpClient.mockResponse(limits);
+    const service = new TokenService(mockHttpClient as any, 'test');
+
+    await expect(service.getLimits('access-token')).resolves.toEqual(limits);
+    expect(mockHttpClient.getLastRequest()).toEqual({
+      method: 'GET',
+      url: 'https://api-test.ksef.mf.gov.pl/v2/tokens/limits',
+      headers: { Authorization: 'Bearer access-token' },
+      skipAuthRetry: true
+    });
+  });
+
   describe('generateToken', () => {
     it('calls POST /tokens with permissions and description', async () => {
       mockHttpClient.mockResponse({

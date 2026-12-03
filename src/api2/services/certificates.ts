@@ -7,6 +7,7 @@ import {
 import { Routes } from '../routes.js';
 import type {
   CertificateLimitsResponse,
+  CertificateEnrollmentDataOptions,
   CertificateEnrollmentDataResponse,
   EnrollCertificateRequest,
   EnrollCertificateResponse,
@@ -40,10 +41,17 @@ export class CertificateService {
     return response.data;
   }
 
-  async getEnrollmentData(accessToken: string): Promise<CertificateEnrollmentDataResponse> {
+  async getEnrollmentData(
+    accessToken: string,
+    options: CertificateEnrollmentDataOptions = {}
+  ): Promise<CertificateEnrollmentDataResponse> {
+    const query = buildQueryString({
+      contextIdentifierType: options.contextIdentifierType,
+      contextIdentifierValue: options.contextIdentifierValue
+    });
     const response = await this.httpClient.request<CertificateEnrollmentDataResponse>({
       method: 'GET',
-      url: `${this.baseUrl}${Routes.Certificates.enrollmentData}`,
+      url: `${this.baseUrl}${Routes.Certificates.enrollmentData}${query}`,
       headers: {
         'Authorization': `Bearer ${accessToken}`
       }

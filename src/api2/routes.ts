@@ -49,6 +49,11 @@ export const Routes = {
     invoices: '/collective-identifiers/invoices',
     byKsefNumber: (ksefNumber: string) => `/collective-identifiers/ksef/${encodeURIComponent(ksefNumber)}`
   },
+  InternalIds: {
+    root: '/internal-ids',
+    byId: (internalId: string) => `/internal-ids/${encodeURIComponent(internalId)}`,
+    query: '/internal-ids/query'
+  },
   Permissions: {
     grantPersons: '/permissions/persons/grants',
     grantEntities: '/permissions/entities/grants',
@@ -72,6 +77,7 @@ export const Routes = {
   },
   Tokens: {
     root: '/tokens',
+    limits: '/tokens/limits',
     byReference: (referenceNumber: string) => `/tokens/${referenceNumber}`,
     rootRev2: '/tokens/rev2',
     byReferenceRev2: (referenceNumber: string) => `/tokens/rev2/${encodeURIComponent(referenceNumber)}`,
@@ -106,6 +112,8 @@ export const Routes = {
     sessionLimits: '/testdata/limits/context/session',
     subjectLimits: '/testdata/limits/subject/certificate',
     rateLimits: '/testdata/rate-limits',
+    expireTokenApproval: (referenceNumber: string) =>
+      `/testdata/tokens/${encodeURIComponent(referenceNumber)}/expire-approval`,
     productionRateLimits: '/testdata/rate-limits/production'
   },
   Security: {
