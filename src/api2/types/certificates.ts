@@ -8,6 +8,13 @@ export type CertificateRevocationReason = 'Unspecified' | 'Superseded' | 'KeyCom
 
 export type CertificateSubjectIdentifierType = 'Nip' | 'Pesel' | 'Fingerprint';
 
+export type CertificateContextIdentifierType = 'Nip' | 'InternalId' | 'PeppolId';
+
+export interface CertificateContextIdentifier {
+  type: CertificateContextIdentifierType;
+  value: string;
+}
+
 export interface CertificateSubjectIdentifier {
   type: CertificateSubjectIdentifierType;
   value: string;
@@ -24,6 +31,10 @@ export interface CertificateLimitsResponse {
   certificate: CertificateLimit;
 }
 
+export type CertificateEnrollmentDataOptions =
+  | { contextIdentifierType?: never; contextIdentifierValue?: never }
+  | { contextIdentifierType: CertificateContextIdentifierType; contextIdentifierValue: string };
+
 export interface CertificateEnrollmentDataResponse {
   commonName: string;
   countryName: string;
@@ -33,6 +44,7 @@ export interface CertificateEnrollmentDataResponse {
   uniqueIdentifier?: string | null;
   organizationName?: string | null;
   organizationIdentifier?: string | null;
+  organizationalUnitName?: string | null;
 }
 
 export interface EnrollCertificateRequest {
@@ -83,6 +95,7 @@ export interface CertificateListItem {
   validTo: string;
   requestDate: string;
   lastUseDate?: string | null;
+  contextIdentifier?: CertificateContextIdentifier | null;
 }
 
 export interface QueryCertificatesRequest {
@@ -91,6 +104,10 @@ export interface QueryCertificatesRequest {
   type?: KsefCertificateType | null;
   status?: CertificateListItemStatus | null;
   expiresAfter?: string | null;
+  /** Supply together with contextIdentifierValue. */
+  contextIdentifierType?: CertificateContextIdentifierType | null;
+  /** Prefix match. Supply together with contextIdentifierType. */
+  contextIdentifierValue?: string | null;
 }
 
 export interface QueryCertificatesResponse {

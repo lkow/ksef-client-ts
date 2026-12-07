@@ -2,7 +2,8 @@ import type { HttpClient } from '@/utils/http.js';
 import { createRequestBody } from '@/utils/http.js';
 import {
   API_V2_BASE_URLS,
-  type ApiV2Environment
+  type ApiV2Environment,
+  type TokenReferenceNumber
 } from '../types/common.js';
 import { Routes } from '../routes.js';
 import type {
@@ -22,7 +23,7 @@ import type {
 /**
  * Thin wrapper for `/api/v2/testdata/**` endpoints described in
  * https://github.com/CIRFMF/ksef-docs/blob/main/dane-testowe-scenariusze.md .
- * These endpoints exist only in TE, so the service throws when instantiated for production.
+ * Calls to these endpoints are allowed only on TE.
  */
 export class TestDataService {
   private readonly baseUrl: string;
@@ -180,6 +181,20 @@ export class TestDataService {
       headers: {
         'Authorization': `Bearer ${accessToken}`
       }
+    });
+  }
+
+  /** Simulates the transition from AwaitingApproval to ApprovalExpired on TE. */
+  async expireTokenApproval(accessToken: string, referenceNumber: TokenReferenceNumber): Promise<void> {
+    this.ensureTestEnvironment();
+    await this.httpClient.request({
+      method: 'POST',
+      url: `${this.baseUrl}${Routes.TestData.expireTokenApproval(referenceNumber)}`,
+      headers: {
+        'Authorization': `Bearer ${accessToken}`
+      },
+      maxRetries: 0,
+      skipAuthRetry: true
     });
   }
 

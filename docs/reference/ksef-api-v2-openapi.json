@@ -2,12 +2,12 @@
   "openapi": "3.0.4",
   "info": {
     "title": "KSeF API TR",
-    "description": "**Wersja API:** 2.10.1 (build 2.10.1-tr-20261130.1+fd95054c72802791923aa4e43b7c7df3125a7104)<br>\n**Klucze publiczne** Ministerstwa Finansów (dla danego środowiska): [Pobierz klucze](#tag/Certyfikaty-klucza-publicznego)<br>\n**Limity żądań API:** [Limity i ograniczenia](#tag/Limity-i-ograniczenia)<br>\n**Historia zmian:** [Changelog](https://github.com/CIRFMF/ksef-api/blob/main/api-changelog.md)<br>\n**Rozszerzona dokumentacja API:** [ksef-docs](https://github.com/CIRFMF/ksef-api/tree/main)\n\n**Adres serwera API:** `https://api-demo.ksef.mf.gov.pl/v3`\n",
+    "description": "**Wersja API:** 2.10.1 (build 2.10.1-tr-20261202.1+5a7bbf16d7cb3790ffd1a4c552e95dacde9d6b39)<br>\n**Klucze publiczne** Ministerstwa Finansów (dla danego środowiska): [Pobierz klucze](#tag/Certyfikaty-klucza-publicznego)<br>\n**Limity żądań API:** [Limity i ograniczenia](#tag/Limity-i-ograniczenia)<br>\n**Historia zmian:** [Changelog](https://github.com/CIRFMF/ksef-api/blob/main/api-changelog.md)<br>\n**Rozszerzona dokumentacja API:** [ksef-docs](https://github.com/CIRFMF/ksef-api/tree/main)\n\n**Adres serwera API:** `https://api-demo.ksef.mf.gov.pl/v2`\n",
     "version": "v2"
   },
   "servers": [
     {
-      "url": "https://api-demo.ksef.mf.gov.pl/v3",
+      "url": "https://api-demo.ksef.mf.gov.pl/v2",
       "description": "Środowisko DEMO"
     }
   ],

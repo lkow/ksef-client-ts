@@ -19,6 +19,7 @@ import { TestDataService } from './services/test-data.js';
 import { PeppolService } from './services/peppol.js';
 import { CertificateService } from './services/certificates.js';
 import { CollectiveIdentifiersService } from './services/collective-identifiers.js';
+import { InternalIdsService } from './services/internal-ids.js';
 import {
   encryptInvoicePayload,
   encryptInvoiceCorrectionPayload,
@@ -59,6 +60,7 @@ export class KsefApiV2Client {
   readonly peppol: PeppolService;
   readonly certificates: CertificateService;
   readonly collectiveIdentifiers: CollectiveIdentifiersService;
+  readonly internalIds: InternalIdsService;
   readonly testData?: TestDataService;
   readonly httpClient: HttpClient;
   readonly authManager: AuthManager;
@@ -74,6 +76,7 @@ export class KsefApiV2Client {
     this.peppol = new PeppolService(this.httpClient, options.environment);
     this.certificates = new CertificateService(this.httpClient, options.environment);
     this.collectiveIdentifiers = new CollectiveIdentifiersService(this.httpClient, options.environment);
+    this.internalIds = new InternalIdsService(this.httpClient, options.environment);
     this.batchUploader = new BatchSessionUploader();
     this.batch = new KsefBatchService(this.sessions, this.batchUploader, this.httpClient, options.environment);
 

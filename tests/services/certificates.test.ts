@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { CertificateService } from '../../src/api2/services/certificates.js';
+import type { CertificateEnrollmentDataOptions } from '../../src/api2/types/certificates.js';
+import { ValidationError } from '../../src/types/common.js';
 import { createMockHttpClient } from '../helpers/mock-http-client.js';
 
 describe('CertificateService', () => {
@@ -46,9 +48,43 @@ describe('CertificateService', () => {
 
       const request = mockHttpClient.getLastRequest();
       expect(request?.method).toBe('GET');
-      expect(request?.url).toContain('/certificates/enrollments/data');
+      expect(request?.url).toBe('https://api-test.ksef.mf.gov.pl/v2/certificates/enrollments/data');
       expect(result.commonName).toBe('Test Certificate');
       expect(result.countryName).toBe('PL');
+    });
+
+    it('sends the selected context and returns its organizational unit name', async () => {
+      mockHttpClient.mockResponse({
+        commonName: 'Test Certificate',
+        countryName: 'PL',
+        organizationalUnitName: 'internalid-9876543210-12345'
+      });
+      const service = new CertificateService(mockHttpClient as any, 'test');
+
+      const result = await service.getEnrollmentData('token', {
+        contextIdentifierType: 'InternalId',
+        contextIdentifierValue: '9876543210-12345'
+      });
+
+      const url = new URL(mockHttpClient.getLastRequest()!.url);
+      expect(url.pathname).toBe('/v2/certificates/enrollments/data');
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        contextIdentifierType: 'InternalId',
+        contextIdentifierValue: '9876543210-12345'
+      });
+      expect(result.organizationalUnitName).toBe('internalid-9876543210-12345');
+    });
+
+    it.each([
+      { contextIdentifierType: 'Nip' },
+      { contextIdentifierValue: '9876543210' },
+      { contextIdentifierType: 'Nip', contextIdentifierValue: ' ' }
+    ])('rejects incomplete or blank context options before sending a request', async (options) => {
+      const service = new CertificateService(mockHttpClient as any, 'test');
+
+      await expect(service.getEnrollmentData('token', options as CertificateEnrollmentDataOptions))
+        .rejects.toBeInstanceOf(ValidationError);
+      expect(mockHttpClient.request).not.toHaveBeenCalled();
     });
   });
 
@@ -284,6 +320,24 @@ describe('CertificateService', () => {
 
       const body = JSON.parse(mockHttpClient.getLastRequest()?.body!);
       expect(body.expiresAfter).toBe('2026-01-01T00:00:00+00:00');
+    });
+
+    it('passes the context prefix filter and returns the certificate context', async () => {
+      const contextIdentifier = { type: 'PeppolId', value: 'PPL123456' };
+      mockHttpClient.mockResponse({
+        certificates: [{ certificateSerialNumber: 'test-serial', contextIdentifier }],
+        hasMore: false
+      });
+      const service = new CertificateService(mockHttpClient as any, 'test');
+      const filters = {
+        contextIdentifierType: 'PeppolId',
+        contextIdentifierValue: 'PPL123'
+      } as const;
+
+      const result = await service.queryCertificates('token', filters);
+
+      expect(JSON.parse(mockHttpClient.getLastRequest()!.body!)).toEqual(filters);
+      expect(result.certificates[0]?.contextIdentifier).toEqual(contextIdentifier);
     });
   });
 

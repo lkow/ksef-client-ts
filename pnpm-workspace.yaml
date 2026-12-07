@@ -1,9 +1,11 @@
 allowBuilds:
   esbuild: true
-# GHSA-g3hv-75wg-m249 has no fix in the parser's minimatch 9 range.
-# Keep this scoped to the existing parser. GHSA-cf2h-pxjq-68xw,
-# GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 also require minimatch 11.0.8+.
 overrides:
-  '@typescript-eslint/typescript-estree@6.21.0>minimatch': ^11.0.9
+  # The parser's minimatch 9 range has no fix for GHSA-g3hv-75wg-m249.
+  # GHSA-3924-r96c-gp9w requires minimatch 11.0.10 or later in the parser and glob.
+  '@typescript-eslint/typescript-estree@6.21.0>minimatch': ^11.0.10
+  'glob@14.0.7>minimatch': ^11.0.10
+  # GHSA-c6wh-w8c3-cv3g: use the existing rimraf version for flat-cache's sync API.
+  'flat-cache@3.2.0>rimraf': 6.1.4
   # GHSA-g7r4-m6w7-qqqr: retain the existing bundler and patch its esbuild dependency.
   'tsup@8.5.0>esbuild': ^0.28.2

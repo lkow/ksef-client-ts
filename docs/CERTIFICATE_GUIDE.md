@@ -58,6 +58,18 @@ const tokens = await client.authentication.redeemTokens(init.authenticationToken
 
 `initiateXadesAuthenticationWithCertificate` accepts `subjectIdentifierType` (default: `certificateSubject`). Override it for flows such as enforcement authorities where the identifier should be derived from PESEL or fingerprint per RC5.7 guidelines.
 
+### Certificates scoped to a context
+
+On environments with context-scoped certificates enabled, pass `contextIdentifierType`
+(`Nip`, `InternalId`, or `PeppolId`) and `contextIdentifierValue` to
+`client.certificates.getEnrollmentData(accessToken, options)`. Use the returned
+`organizationalUnitName` as the `OU` attribute in the PKCS#10 CSR and send the Base64 DER CSR
+with `client.certificates.submitEnrollment`.
+
+`client.certificates.queryCertificates` accepts both fields together as filters.
+`contextIdentifierValue` matches a prefix. Each result can include the certificate's
+`contextIdentifier`.
+
 ## 3. Session hygiene & revocation
 
 - `AuthSessionService` (`KsefApiV2.AuthSessionService`) lists active sessions via `/auth/sessions` (lifecycle described in `auth/sesje.md`).

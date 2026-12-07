@@ -7,6 +7,13 @@ import ts from 'typescript';
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head']);
 const DEFAULT_UPSTREAM_SPEC_URL = 'https://api-demo.ksef.mf.gov.pl/docs/v2/openapi.json';
+const DEFAULT_TE_SPEC_URL = 'https://api-test.ksef.mf.gov.pl/docs/v2/openapi.json';
+const TE_PREVIEW_OPERATIONS = new Set([
+  'GET /tokens/limits',
+  'POST /internal-ids',
+  'POST /internal-ids/{}',
+  'POST /internal-ids/query'
+]);
 
 const REPO_ROOT = process.cwd();
 const LOCAL_SPEC_PATH = path.join(REPO_ROOT, 'docs/reference/ksef-api-v2-openapi.json');
@@ -500,19 +507,25 @@ async function loadJson(filePath) {
 }
 
 async function fetchJson(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(30_000)
-  });
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(30_000)
+    });
 
-  if (!response.ok) {
-    throw new Error(`Failed to download upstream spec: ${response.status} ${response.statusText}`);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    }
+
+    return await response.json();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not load OpenAPI from ${url}: ${reason}`, { cause: error });
   }
-
-  return await response.json();
 }
 
 async function main() {
   const upstreamSpecUrl = process.env.KSEF_OPENAPI_UPSTREAM_URL ?? DEFAULT_UPSTREAM_SPEC_URL;
+  const teSpecUrl = process.env.KSEF_OPENAPI_TE_URL ?? DEFAULT_TE_SPEC_URL;
 
   const [localSpecJson, upstreamSpecJson, routesSourceText, serviceFiles] = await Promise.all([
     loadJson(LOCAL_SPEC_PATH),
@@ -550,6 +563,22 @@ async function main() {
   }
 
   const specOperations = parseSpecOperations(localSpecJson);
+  const primaryCount = specOperations.size;
+  const promotedOperations = [...TE_PREVIEW_OPERATIONS]
+    .filter((operation) => specOperations.has(operation));
+  const previewOperations = difference(TE_PREVIEW_OPERATIONS, specOperations);
+  if (previewOperations.length > 0) {
+    const teOperations = parseSpecOperations(await fetchJson(teSpecUrl));
+    const undocumented = previewOperations.filter((operation) => !teOperations.has(operation));
+    if (undocumented.length > 0) {
+      throw new Error(`Preview operations missing from TEST OpenAPI: ${undocumented.join(', ')}`);
+    }
+
+    for (const operation of previewOperations) {
+      specOperations.add(operation);
+    }
+  }
+
   const implementationNotInSpec = difference(implementationOperations, specOperations)
     .filter((operation) => !isSpecExcludedOperation(operation));
   const specNotInImplementation = difference(specOperations, implementationOperations);
@@ -581,9 +610,13 @@ async function main() {
     throw new Error(lines.join('\n'));
   }
 
-  console.log(
-    `OpenAPI guard passed: ${specOperations.size} operations in sync (source: ${upstreamSpecUrl}).`
-  );
+  console.log(`OpenAPI guard passed: ${primaryCount} operations in sync (source: ${upstreamSpecUrl}).`);
+  if (previewOperations.length > 0) {
+    console.log(`TEST preview operations verified: ${previewOperations.join(', ')} (source: ${teSpecUrl}).`);
+  }
+  if (promotedOperations.length > 0) {
+    console.log(`Remove these operations from the TEST preview list: ${promotedOperations.join(', ')}.`);
+  }
 }
 
 try {
