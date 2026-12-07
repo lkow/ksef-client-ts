@@ -139,14 +139,12 @@ describe('QR Signing', () => {
 
       expect(signature).toBeTruthy();
 
-      // Decode and verify IEEE P1363 format (64 bytes for P-256)
-      const base64 = signature.replace(/-/g, '+').replace(/_/g, '/');
-      const buffer = Buffer.from(base64, 'base64');
-      
-      // Must be exactly 64 bytes (IEEE P1363), not ~71 bytes (DER)
-      expect(buffer.length).toBe(64);
-      // First byte should NOT be 0x30 (DER SEQUENCE marker)
-      expect(buffer[0]).not.toBe(0x30);
+      const signatureBytes = Buffer.from(signature, 'base64url');
+      expect(signatureBytes.length).toBe(64);
+      expect(verify('sha256', Buffer.from(data, 'utf8'), {
+        key: encryptedEcKey.publicKey,
+        dsaEncoding: 'ieee-p1363'
+      }, signatureBytes)).toBe(true);
     });
 
     it('handles encrypted PKCS#8 RSA key', () => {
