@@ -31,10 +31,9 @@ export interface CertificateLimitsResponse {
   certificate: CertificateLimit;
 }
 
-export interface CertificateEnrollmentDataOptions {
-  contextIdentifierType?: CertificateContextIdentifierType;
-  contextIdentifierValue?: string;
-}
+export type CertificateEnrollmentDataOptions =
+  | { contextIdentifierType?: never; contextIdentifierValue?: never }
+  | { contextIdentifierType: CertificateContextIdentifierType; contextIdentifierValue: string };
 
 export interface CertificateEnrollmentDataResponse {
   commonName: string;

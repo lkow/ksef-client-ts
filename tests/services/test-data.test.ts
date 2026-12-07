@@ -24,8 +24,11 @@ describe('expireTokenApproval', () => {
 
   it.each(['demo', 'prod'] as const)('rejects calls on %s before sending a request', async (environment) => {
     const mockHttpClient = createMockHttpClient();
-    const service = new TestDataService(mockHttpClient as unknown as HttpClient, environment);
+    const httpClient = mockHttpClient as unknown as HttpClient;
+    const client = new KsefApiV2Client({ environment, httpClient });
+    const service = new TestDataService(httpClient, environment);
 
+    expect(client.testData).toBeUndefined();
     await expect(service.expireTokenApproval('access-token', 'token/ref'))
       .rejects.toThrow('Test data APIs are available only on the TE environment.');
     expect(mockHttpClient.request).not.toHaveBeenCalled();

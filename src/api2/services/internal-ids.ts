@@ -1,5 +1,7 @@
+import { ValidationError } from '@/types/common.js';
 import type { HttpClient } from '@/utils/http.js';
 import { buildQueryString, createRequestBody } from '@/utils/http.js';
+import { validateInternalId } from '@/utils/validation.js';
 import { Routes } from '../routes.js';
 import { API_V2_BASE_URLS, type ApiV2Environment } from '../types/common.js';
 import type {
@@ -39,6 +41,10 @@ export class InternalIdsService {
     internalId: string,
     request: UpdateInternalIdRequest
   ): Promise<void> {
+    if (!validateInternalId(internalId)) {
+      throw new ValidationError('Invalid internal identifier');
+    }
+
     await this.httpClient.request({
       method: 'POST',
       url: `${this.baseUrl}${Routes.InternalIds.byId(internalId)}`,

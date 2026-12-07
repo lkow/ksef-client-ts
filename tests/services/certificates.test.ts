@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { CertificateService } from '../../src/api2/services/certificates.js';
+import type { CertificateEnrollmentDataOptions } from '../../src/api2/types/certificates.js';
+import { ValidationError } from '../../src/types/common.js';
 import { createMockHttpClient } from '../helpers/mock-http-client.js';
 
 describe('CertificateService', () => {
@@ -71,6 +73,18 @@ describe('CertificateService', () => {
         contextIdentifierValue: '9876543210-12345'
       });
       expect(result.organizationalUnitName).toBe('internalid-9876543210-12345');
+    });
+
+    it.each([
+      { contextIdentifierType: 'Nip' },
+      { contextIdentifierValue: '9876543210' },
+      { contextIdentifierType: 'Nip', contextIdentifierValue: ' ' }
+    ])('rejects incomplete or blank context options before sending a request', async (options) => {
+      const service = new CertificateService(mockHttpClient as any, 'test');
+
+      await expect(service.getEnrollmentData('token', options as CertificateEnrollmentDataOptions))
+        .rejects.toBeInstanceOf(ValidationError);
+      expect(mockHttpClient.request).not.toHaveBeenCalled();
     });
   });
 

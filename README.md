@@ -207,7 +207,7 @@ Use `CollectiveIdentifierManage` in EU entity grants on environments running KSe
 
 On environments running KSeF 2.11.0 or later, `client.tokens.getLimits(accessToken)` returns
 `{ limit, remaining }` for the supplied session's context. It requires `CredentialsRead` or
-`CredentialsManage`.
+`CredentialsManage`. After a 401, refresh or reauthenticate the same session explicitly.
 
 ### Internal identifiers
 
@@ -298,6 +298,7 @@ check and rejects known vulnerabilities, including development dependencies.
 ## References
 
 - [`CIRFMF/ksef-docs`](https://github.com/CIRFMF/ksef-docs): `przeglad-kluczowych-zmian-ksef-api-2-0.md`, `api-changelog.md`, `uwierzytelnianie.md`, `limity/limity-api.md`, `tokeny-ksef.md`, `auth/sesje.md`, `dane-testowe-scenariusze.md`, `tryby-offline.md`, `kody-qr.md`.
-- OpenAPI snapshot: `docs/reference/ksef-api-v2-openapi.json` (refresh with `pnpm run update:openapi`; override source with `KSEF_OPENAPI_UPSTREAM_URL`).
+- OpenAPI snapshot: `docs/reference/ksef-api-v2-openapi.json`. Refresh with `pnpm run update:openapi`.
+  Override the primary source with `KSEF_OPENAPI_UPSTREAM_URL` or the TEST source for preview checks with `KSEF_OPENAPI_TE_URL`.
 
 Pull requests should link the relevant CIRFMF source (section + date) so we can keep parity with MF releases.

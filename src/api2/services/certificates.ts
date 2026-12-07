@@ -1,3 +1,4 @@
+import { ValidationError } from '@/types/common.js';
 import type { HttpClient } from '@/utils/http.js';
 import { buildQueryString, createRequestBody } from '@/utils/http.js';
 import {
@@ -45,10 +46,13 @@ export class CertificateService {
     accessToken: string,
     options: CertificateEnrollmentDataOptions = {}
   ): Promise<CertificateEnrollmentDataResponse> {
-    const query = buildQueryString({
-      contextIdentifierType: options.contextIdentifierType,
-      contextIdentifierValue: options.contextIdentifierValue
-    });
+    const { contextIdentifierType, contextIdentifierValue } = options;
+    if ((contextIdentifierType !== undefined || contextIdentifierValue !== undefined)
+      && (!contextIdentifierType || !contextIdentifierValue?.trim())) {
+      throw new ValidationError('Certificate enrollment requires both the context identifier type and value');
+    }
+
+    const query = buildQueryString({ contextIdentifierType, contextIdentifierValue });
     const response = await this.httpClient.request<CertificateEnrollmentDataResponse>({
       method: 'GET',
       url: `${this.baseUrl}${Routes.Certificates.enrollmentData}${query}`,

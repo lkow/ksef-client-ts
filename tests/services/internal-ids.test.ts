@@ -4,6 +4,7 @@ import {
   type HttpClient,
   type QueryInternalIdsResponse
 } from '../../src/index.js';
+import { ValidationError } from '../../src/types/common.js';
 import { createMockHttpClient } from '../helpers/mock-http-client.js';
 
 describe('client.internalIds', () => {
@@ -31,20 +32,29 @@ describe('client.internalIds', () => {
     });
   });
 
-  it('updates only the unit name and encodes the identifier in the path', async () => {
+  it('updates only the unit name for an internal identifier', async () => {
     mock.mockResponse(undefined, { status: 204 });
     const request = { name: 'Magazyn' };
 
-    await expect(service.updateName('access-token', 'test/id', request)).resolves.toBeUndefined();
+    await expect(service.updateName('access-token', id, request)).resolves.toBeUndefined();
     expect(mock.getLastRequest()).toEqual({
       method: 'POST',
-      url: 'https://api-test.ksef.mf.gov.pl/v2/internal-ids/test%2Fid',
+      url: `https://api-test.ksef.mf.gov.pl/v2/internal-ids/${id}`,
       headers: { Authorization: 'Bearer access-token' },
       body: JSON.stringify(request),
       maxRetries: 0,
       skipAuthRetry: true
     });
   });
+
+  it.each(['', ' ', '.', '..', 'query', 'Query', 'test/id'])(
+    'rejects invalid identifier %j before sending a rename request',
+    async (invalidId) => {
+      await expect(service.updateName('access-token', invalidId, { name: 'Magazyn' }))
+        .rejects.toBeInstanceOf(ValidationError);
+      expect(mock.request).not.toHaveBeenCalled();
+    }
+  );
 
   it('sends filters in the body and carries the next page cursor in the header', async () => {
     const request = { id, name: 'Oddział' };
@@ -75,10 +85,10 @@ describe('client.internalIds', () => {
     });
   });
 
-  it('uses the server default page size and an empty body object for an unfiltered query', async () => {
+  it('uses the server default page size and omits the continuation header for an empty cursor', async () => {
     mock.mockResponse({ internalIds: [], continuationToken: '' });
 
-    await service.query('access-token');
+    await service.query('access-token', undefined, { continuationToken: '' });
     expect(mock.getLastRequest()).toEqual({
       method: 'POST',
       url: 'https://api-test.ksef.mf.gov.pl/v2/internal-ids/query',
